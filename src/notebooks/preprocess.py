@@ -2,9 +2,18 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import (
+    LabelEncoder,
+    OneHotEncoder,
+    OrdinalEncoder,
+    StandardScaler,
+)
 
 
 @dataclass
@@ -87,6 +96,19 @@ class CleanDatasetReport:
     keep: bool
 
 
+@dataclass
+class DatasetPreprocessReport:
+    X_train: npt.NDArray[np.float64]
+    X_test: npt.NDArray[np.float64]
+    y_train: npt.NDArray[np.int64]
+    y_test: npt.NDArray[np.int64]
+
+    cleaning_report: CleanDatasetReport
+    output_columns: npt.NDArray[np.str_]
+    label: LabelEncoder
+    col_transformer: ColumnTransformer
+
+
 class PreprocessError(ValueError):
     """Errors that may happen in the preprocess algorithm"""
 
@@ -106,6 +128,70 @@ def pre_process_dataset(
         )
 
     X_train, X_test, y_train, y_test = results["dataset"]
+    col_transformer = _build_transformer(specification)
+    X_train = np.asarray(col_transformer.fit_transform(X_train))
+    X_test = np.asarray(col_transformer.transform(X_test))
+
+    output_columns = col_transformer.get_feature_names_out()
+
+    result = DatasetPreprocessReport(
+        X_train,
+        X_test,
+        y_train,
+        y_test,
+        results["report"],
+        output_columns,
+        results["encoder"],
+        col_transformer,
+    )
+
+    return result
+
+
+def _build_transformer(specification: DatasetSpec):
+    transformers = []
+
+    if specification.numerical_columns:
+        transformers.append(("num", StandardScaler(), specification.numerical_columns))
+
+    if specification.categorical_columns:
+        transformers.append(
+            (
+                "cat",
+                OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+                specification.categorical_columns,
+            )
+        )
+
+    if specification.ordinal_columns:
+        ordinal_cols = list(specification.ordinal_columns.keys())
+        ordinal_categories = [specification.ordinal_columns[c] for c in ordinal_cols]
+        transformers.append(
+            (
+                "ord",
+                Pipeline(
+                    [
+                        (
+                            "encode",
+                            OrdinalEncoder(
+                                categories=ordinal_categories,
+                                handle_unknown="use_encoded_value",
+                                unknown_value=-1,
+                            ),
+                        ),
+                        ("scale", StandardScaler()),
+                    ]
+                ),
+                ordinal_cols,
+            )
+        )
+
+    return ColumnTransformer(
+        transformers,
+        remainder="drop",
+        verbose_feature_names_out=False,
+        sparse_threshold=0,
+    )
 
 
 def _clean_dataset(
@@ -237,6 +323,7 @@ def _clean_dataset(
             "keep": keep,
             "report": final,
             "dataset": (X_train, X_test, y_train, y_test),
+            "encoder": label_encoder,
         }
 
     return {"keep": keep, "report": final, "dataset": None}
