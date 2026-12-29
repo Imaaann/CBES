@@ -4,6 +4,7 @@ from typing import Any
 
 import pandas as pd
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
 
 
 @dataclass
@@ -105,8 +106,6 @@ def pre_process_dataset(
         )
 
     X_train, X_test, y_train, y_test = results["dataset"]
-
-    pass
 
 
 def _clean_dataset(
@@ -222,6 +221,10 @@ def _clean_dataset(
 
         X = data.drop(columns=specification.target)
         y = data[specification.target]
+
+        label_encoder = LabelEncoder()
+        y = label_encoder.fit_transform(y)
+
         X_train, X_test, y_train, y_test = train_test_split(
             X,
             y,
