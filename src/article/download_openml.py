@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from notebooks.main import DATA_DIR, OPENML_DATASETS, download_dataset
+from article.main import DATA_DIR, OPENML_DATASETS, download_dataset
 
 
 def _format_size(path: Path) -> str:

@@ -5,6 +5,7 @@ import re
 import urllib.request
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 from deslib.dcs import APosteriori, APriori, LCA, MCB, MLA, OLA, Rank
@@ -26,26 +27,32 @@ from deslib.des import (
 from deslib.static import SingleBest, StackedClassifier, StaticSelection
 from scipy.io import loadmat
 from sklearn.base import BaseEstimator
-from sklearn.linear_model import LogisticRegression
-from sklearn.utils.validation import validate_data
+from sklearn.linear_model import LogisticRegression, Perceptron
+from sklearn.naive_bayes import GaussianNB
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import LinearSVC
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.utils.validation import validate_data  # type: ignore
 
-from notebooks.evaluate import (
+from article.evaluate import (
     PoolConfiguration,
     RunContext,
     create_pool,
+    run_cbes_method,
     run_deslib_method,
 )
-from notebooks.preprocess import (
+from article.preprocess import (
     DatasetPreprocessReport,
     DatasetSpec,
     PreprocessConfig,
     PreprocessError,
     pre_process_dataset,
 )
+from cbes.CBES import CBES
 
 # shortcut: deslib 0.3.7 calls BaseEstimator._validate_data removed in sklearn 1.6+.
 if not hasattr(BaseEstimator, "_validate_data"):
-    BaseEstimator._validate_data = validate_data
+    BaseEstimator._validate_data = validate_data  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "dataset"
@@ -159,6 +166,14 @@ PREPROCESS_CONFIG = PreprocessConfig(
 )
 
 SEEDS = (42,)
+CBES_METHOD_NAME = "CBES"
+CBES_N_CLUSTERS = 5
+CBES_POOL_SIZE = 100
+CBES_PARAM_GRID: dict[str, list[float]] = {
+    "background_weight": [0.05, 0.1, 0.2],
+    "competence_margin": [0.0, 0.05, 0.1],
+    "graph_temperature": [0.5, 1.0, 2.0],
+}
 METRIC_COLS = [
     "accuracy",
     "f1_macro",
@@ -238,11 +253,42 @@ def preprocess(
     return pre_process_dataset(df, spec, config)
 
 
+def build_cbes_base_estimators(pool_cfg: PoolConfiguration) -> list[BaseEstimator]:
+    if pool_cfg is PoolConfiguration.PERCEPTRON:
+        return [Perceptron(max_iter=1000, tol=1e-3)]
+    if pool_cfg is PoolConfiguration.RF:
+        return [DecisionTreeClassifier(max_features="sqrt")]
+    if pool_cfg is PoolConfiguration.SVM:
+        return [LinearSVC()]
+    if pool_cfg is PoolConfiguration.HETEROGENOUS:
+        return [
+            DecisionTreeClassifier(max_depth=5),
+            GaussianNB(),
+            LogisticRegression(max_iter=1000),
+            KNeighborsClassifier(n_neighbors=5),
+            Perceptron(max_iter=1000, tol=1e-3),
+        ]
+    raise ValueError(f"Unknown pool configuration: {pool_cfg}")
+
+
+def _build_cbes(pool_cfg: PoolConfiguration, seed: int, **kw: Any) -> CBES:
+    estimators = build_cbes_base_estimators(pool_cfg)
+    n_replicas = max(1, CBES_POOL_SIZE // (CBES_N_CLUSTERS * len(estimators)))
+    return CBES(
+        base_estimators=estimators,
+        n_clusters=CBES_N_CLUSTERS,
+        n_replicas=n_replicas,
+        random_state=seed,
+        **kw,
+    )
+
+
 def evaluate_dataset(
     name: str,
     report: DatasetPreprocessReport,
     seeds: tuple[int, ...] = SEEDS,
     pools: tuple[PoolConfiguration, ...] = tuple(PoolConfiguration),
+    cbes_param_grid: dict[str, list[float]] = CBES_PARAM_GRID,
 ) -> pd.DataFrame:
     data = (report.X_train, report.X_test, report.y_train, report.y_test)
     rows = []
@@ -263,6 +309,19 @@ def evaluate_dataset(
                 row = asdict(res)
                 row["pool_configuration"] = pool_cfg.name
                 rows.append(row)
+
+            cbes_res = run_cbes_method(
+                method=CBES_METHOD_NAME,
+                cbes_factory=lambda cfg=pool_cfg, s=seed, **kw: _build_cbes(
+                    cfg, s, **kw
+                ),
+                data=data,
+                context=ctx,
+                param_grid=cbes_param_grid,
+            )
+            cbes_row = asdict(cbes_res)
+            cbes_row["pool_configuration"] = pool_cfg.name
+            rows.append(cbes_row)
     return pd.DataFrame(rows)
 
 
