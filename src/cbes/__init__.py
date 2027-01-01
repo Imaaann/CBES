@@ -1,2 +1,3 @@
-def main() -> None:
-    print("Hello from cbes!")
+from .cbes import CBES
+
+__all__ = ["CBES"]

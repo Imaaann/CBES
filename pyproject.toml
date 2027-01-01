@@ -1,22 +1,27 @@
 [project]
 name = "cbes"
 version = "0.1.0"
-description = "Add your description here"
+description = "Clustering-Based Expert Selection for Dynamic Ensemble Selection"
 readme = "README.md"
-authors = [
-    { name = "Imaaann", email = "iman555bpe147@gmail.com" }
-]
+authors = [{ name = "Imaaann", email = "iman555bpe147@gmail.com" }]
 requires-python = ">=3.11"
-dependencies = [
-    "deslib>=0.3.7",
-    "matplotlib>=3.11.2",
-    "numpy>=2.4.6",
-    "pandas>=3.1.2",
-    "scikit-learn>=1.9.1",
+dependencies = ["scikit-learn>=1.3", "numpy>=1.26"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence :: Machine Learning",
+]
+licence = "BSD-3-Clause"
+license-files = [
+    "LICENSE"
 ]
 
-[project.scripts]
-cbes = "cbes:main"
+[project.optional-dependencies]
+article = ["deslib>=0.3.7", "matplotlib>=3.11.2", "pandas>=3.1.2"]
+
+[project.urls]
+Repository = "https://github.com/imaaann/CBES"
+
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]
