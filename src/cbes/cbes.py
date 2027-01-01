@@ -48,7 +48,7 @@ class CBES(ClassifierMixin, BaseEstimator):
         )
         seed = self.random_state
 
-        km = KMeans(n_clusters=self.n_clusters, n_init=10, random_state=seed)
+        km = KMeans(n_clusters=self.n_clusters, n_init="auto", random_state=seed)
         labels = km.fit_predict(X_fit)
 
         rng = np.random.default_rng(seed)
@@ -72,18 +72,21 @@ class CBES(ClassifierMixin, BaseEstimator):
                     else:
                         expert = clone(template)
 
-                        if "random_state" in expert.get_params():
+                        if "random_state" in expert.get_params():  # pyright: ignore[reportAttributeAccessIssue]
                             expert_seed = (
                                 None
                                 if self.random_state is None
                                 else self.random_state + len(self.experts_)
                             )
-                            expert.set_params(random_state=expert_seed)
+                            expert.set_params(random_state=expert_seed)  # pyright: ignore[reportAttributeAccessIssue]
 
-                    expert.fit(X_fit[training_index], training_labels)
+                    expert.fit(X_fit[training_index], training_labels)  # pyright: ignore[reportAttributeAccessIssue]
                     self.experts_.append(
                         CBExpert(
-                            model=expert, cluster=cluster, template=m, replica=replica
+                            model=expert,  # pyright: ignore[reportArgumentType]
+                            cluster=cluster,
+                            template=m,
+                            replica=replica,  # pyright: ignore[reportArgumentType]
                         )
                     )
 
@@ -111,13 +114,13 @@ class CBES(ClassifierMixin, BaseEstimator):
     def _build_competence(self):
         sample_clusters = self.kmeans_.predict(self.X_competence_)
         predictions = self._expert_predictions(self.X_competence_)
-        correct = predictions == self.y_competence_[:, None]
+        correct = predictions == self.y_competence_[:, None]  # pyright: ignore[reportCallIssue, reportArgumentType]
 
         overall = correct.mean(axis=0)
         competence = np.repeat(overall[:, None], self.n_clusters, axis=1)
         for cluster in range(self.n_clusters):
             members = sample_clusters == cluster
-            if members.any():
+            if members.any():  # pyright: ignore[reportAttributeAccessIssue]
                 competence[:, cluster] = correct[members].mean(axis=0)
 
         for expert, score in zip(self.experts_, overall):
